@@ -1,10 +1,10 @@
-# Phishing freshness tracker (CSIT 561)
+# Phishing tracker ver 0.01
 
 Collects newly reported phishing URLs, checks each against Google Safe Browsing
 at T0, then re-checks at +6h, +12h, +24h, +48h and +72h. URLs are handled as
 text only; nothing ever visits them.
 
-## Setup (once)
+## general config
 
 1. **Safe Browsing key:** in Google Cloud Console, create a project, enable the
    *Safe Browsing API*, create an API key, and restrict it to that API.
@@ -12,7 +12,7 @@ text only; nothing ever visits them.
    phishstats.info and create a key under Settings → API keys. Without one,
    anonymous requests share a small per-IP daily cap, and GitHub's runner IPs
    are shared with everyone else.
-3. **Private GitHub repo:** push `phish_tracker.py`, `README.md` and
+3. **this repo:** push `phish_tracker.py`, `README.md` and
    `.github/workflows/collect.yml`. Keep it private: the database will hold
    live phishing URLs.
 4. **Secrets:** Settings → Secrets and variables → Actions → add `GSB_API_KEY`
@@ -37,7 +37,7 @@ python phish_tracker.py add-benign FILE --source tranco   # fresh legitimate URL
 
 `run --dry-run` tests the pipeline without calling Google.
 
-## Known limitations (put these in the report)
+## some glaring limitations to be taken note of 
 
 - OpenPhish's free community feed updates about every 12 hours, so a URL's T0
   can be up to ~12h after OpenPhish detected it.
