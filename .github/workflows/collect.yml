@@ -2,7 +2,7 @@ name: collect
 
 on:
   schedule:
-    - cron: "17 * * * *"   # hourly; GitHub may start scheduled runs a few minutes late (elapsed_h records the real timing)
+    - cron: "23 * * * *"   # hourly; GitHub may start scheduled runs a few minutes late (elapsed_h records the real timing)
   workflow_dispatch:        # lets you trigger a run by hand from the Actions tab
 
 permissions:
