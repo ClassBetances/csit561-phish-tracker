@@ -18,13 +18,17 @@ Usage:
 
 Environment:
     GSB_API_KEY          Google Safe Browsing API key (required for `run`)
-    (Fresh legitimate URLs are collected automatically from Hacker News.)
+    (Fresh legitimate URLs are collected automatically from Hacker News and GDELT news.)
     PHISHSTATS_API_KEY   optional; free PhishStats key (raises daily limit)
     TRACKER_DB           optional; database path (default data/tracker.db)
 """
 
 import argparse
 import csv
+import io
+import random
+import zipfile
+import urllib.parse
 import json
 import os
 import sqlite3
@@ -113,6 +117,12 @@ def http_get(url, headers=None, timeout=30):
         return resp.read().decode("utf-8", errors="replace")
 
 
+def http_get_bytes(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
 def http_post_json(url, body, timeout=30, retries=3):
     data = json.dumps(body).encode("utf-8")
     for attempt in range(retries):
@@ -190,8 +200,43 @@ def fetch_hn_benign():
     return out
 
 
-FEEDS = {"openphish": fetch_openphish, "phishstats": fetch_phishstats, "hn": fetch_hn_benign}
-FEED_LABEL = {"hn": "benign"}  # everything else is phishing
+GDELT_LAST = "http://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+GDELT_PER_RUN = 40  # legitimate URLs sampled per run, at most one per domain
+
+
+def fetch_gdelt_benign():
+    """Fresh LEGITIMATE URLs: news articles from GDELT's latest 15-minute export.
+
+    A second benign source that is independent of Hacker News (which the ML
+    models were trained on), so the false-positive test is source-disjoint.
+    Tens of thousands of news sites worldwide; one URL per domain per run so
+    no single outlet dominates. Not guaranteed clean: inspect any that Safe
+    Browsing lists.
+    """
+    lines = http_get(GDELT_LAST).splitlines()
+    export = next(l.split()[-1] for l in lines if l.strip().endswith(".export.CSV.zip"))
+    with zipfile.ZipFile(io.BytesIO(http_get_bytes(export))) as z:
+        text = z.read(z.namelist()[0]).decode("utf-8", errors="replace")
+    by_domain = {}
+    for row in text.splitlines():
+        u = clean_url(row.split("\t")[-1])  # SOURCEURL is the last column
+        if not u:
+            continue
+        host = (urllib.parse.urlsplit(u).hostname or "").lower()
+        domain = host[4:] if host.startswith("www.") else host
+        by_domain.setdefault(domain, u)
+    urls = list(by_domain.values())
+    random.shuffle(urls)
+    return [(u, None) for u in urls[:GDELT_PER_RUN]]
+
+
+FEEDS = {
+    "openphish": fetch_openphish,
+    "phishstats": fetch_phishstats,
+    "hn": fetch_hn_benign,
+    "gdelt": fetch_gdelt_benign,
+}
+FEED_LABEL = {"hn": "benign", "gdelt": "benign"}  # everything else is phishing
 
 
 def collect(conn, feeds, t):
@@ -345,18 +390,24 @@ def cmd_report(args):
     for name, first, last, status in conn.execute("SELECT * FROM sources ORDER BY name"):
         print(f"  source {name:<11} first polled {first}  last {last}  [{status}]")
     print()
-    for label, cohort in (("phish", "fresh"), ("phish", "baseline"), ("benign", "fresh")):
-        n = conn.execute("SELECT COUNT(*) FROM urls WHERE label=? AND cohort=?", (label, cohort)).fetchone()[0]
+    benign_sources = [r[0] for r in conn.execute(
+        "SELECT DISTINCT source FROM urls WHERE label='benign' ORDER BY source")]
+    groups = [("phish", "fresh", None), ("phish", "baseline", None)]
+    groups += [("benign", "fresh", src) for src in benign_sources]
+    for label, cohort, src in groups:
+        where = "u.label=? AND u.cohort=?" + (" AND u.source=?" if src else "")
+        params = (label, cohort) + ((src,) if src else ())
+        n = conn.execute("SELECT COUNT(*) FROM urls u WHERE " + where, params).fetchone()[0]
         if not n:
             continue
-        print(f"{label} / {cohort}: {n} urls")
+        print(f"{label} / {cohort}{' / ' + src if src else ''}: {n} urls")
         print(f"  {'checkpoint':>10}  {'checked':>8}  {'listed':>7}  {'rate':>7}  {'phishing-list rate':>18}")
         for cp in CHECKPOINTS_H:
             checked, listed, phish = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(c.listed),0), COALESCE(SUM(c.phishing),0) "
                 "FROM checks c JOIN urls u ON u.id=c.url_id "
-                "WHERE u.label=? AND u.cohort=? AND c.checkpoint_h=?",
-                (label, cohort, cp),
+                "WHERE " + where + " AND c.checkpoint_h=?",
+                params + (cp,),
             ).fetchone()
             if checked:
                 print(f"  {('+' + str(cp) + 'h'):>10}  {checked:>8}  {listed:>7}  "
