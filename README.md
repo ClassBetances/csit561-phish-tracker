@@ -20,7 +20,7 @@ text only; nothing ever visits them.
 5. **Start it:** Actions tab → `collect` → *Run workflow*. After that it runs
    hourly on its own.
 
-## How T0 works
+## How "pulling at T0" actually works. 
 
 The first poll of each feed is stored as `baseline`. Those URLs were already in
 the feed, so their age is unknown. Only URLs that appear on later polls are
@@ -37,7 +37,7 @@ python phish_tracker.py add-benign FILE --source tranco   # fresh legitimate URL
 
 `run --dry-run` tests the pipeline without calling Google.
 
-## some glaring limitations to be taken note of 
+## some glaring limitations to be taken note of while i do this project. 
 
 - OpenPhish's free community feed updates about every 12 hours, so a URL's T0
   can be up to ~12h after OpenPhish detected it.
