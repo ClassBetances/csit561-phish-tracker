@@ -1,4 +1,4 @@
-# Phishing tracker ver 0.01
+# Phishing tracker ver 0.3
 
 Collects newly reported phishing URLs, checks each against Google Safe Browsing
 at T0, then re-checks at +6h, +12h, +24h, +48h and +72h. URLs are handled as
